@@ -1,0 +1,22 @@
+"use strict";
+const test=require("node:test"),a=require("node:assert/strict");
+const {check,parse,example,barcodeValid}=require("./checker.cjs");
+const clean=()=>{const d=example();d.orders.text=d.orders.text.split("\n").slice(0,2).join("\n");d.stickers.text=d.stickers.text.split("\n").slice(0,2).join("\n");d.hangTags.text=d.hangTags.text.split("\n").slice(0,2).join("\n").replace("29,45","30,40");return d};
+test("clean equivalent cm and mm dimensions",()=>a.deepEqual(check(clean()).issues,[]));
+test("example: detect four issue types and count units once",()=>{const r=check(example());a.equal(r.affectedUnits,175);a.equal(r.orderUnits,175);a.deepEqual([...new Set(r.issues.map(x=>x.code))].sort(),["BARCODE FORMAT","BARCODE REUSED","MISSING VARIANT","STICKER DOES NOT FIT"]);});
+test("physical row references and both unit measurements",()=>{const f=check(example()).issues.find(x=>x.code==="STICKER DOES NOT FIT");a.match(f.message,/3 × 4 cm.*29 × 45 mm/);a.deepEqual(f.refs,[{file:"example-barcode-stickers.csv",row:2},{file:"example-hang-tags.csv",row:2}])});
+test("case-sensitive exact keys",()=>{const d=clean();d.hangTags.text=d.hangTags.text.replace("Copper","copper");a.equal(check(d).issues.filter(f=>f.code==="MISSING VARIANT").length,1)});
+test("unit spelling and out-of-range inputs are not fixed",()=>{const d=clean();d.hangTags.text=d.hangTags.text.replace(",mm,",",MM,");a.equal(check(d).issues[0].code,"DIMENSION FORMAT")});
+test("duplicate specs are ambiguous; no cross-file guessing",()=>{const d=clean();d.hangTags.text+="\n"+d.hangTags.text.split("\n")[1].replace("30,40","35,40");const x=check(d);a.equal(x.issues[0].code,"DUPLICATE SPEC");a.equal(x.issues.length,1)});
+test("reject incorrect check digit, punctuation and scientific notation",()=>{a.ok(barcodeValid("200000000004"));a.ok(barcodeValid("00200000000004"));for(const x of ["200000000005","2000000000-4","2E12"])a.ok(!barcodeValid(x))});
+test("barcode collision matches GTIN spellings with leading-zero padding",()=>{const d=example();d.stickers.text=d.stickers.text.replace(/200000000004\nPIXEL-41,Fog/,"00200000000004\nPIXEL-41,Fog");a.equal(check(d).issues.filter(f=>f.code==="BARCODE REUSED").length,2)});
+test("CSV BOM, quoted commas, CRLF, multiline and escaped quotes",()=>a.deepEqual(parse('\uFEFFa,b\r\n"x,y","two\r\nlines, say ""yes"""\r\nz,ok').map(x=>[x.row,x.values]),[[1,["a","b"]],[2,["x,y",'two\r\nlines, say "yes"']],[4,["z","ok"]]]));
+test("reject malformed quoted fields or duplicate required headers as blocked",()=>{for(const bad of ['"unclosed','style,style,color,size,sleeve,barcode,width,height,unit']){const d=clean();d.hangTags.text=bad;const r=check(d);a.deepEqual(r.blocked,["hangTags"]);a.ok(!r.issues.some(f=>f.code==="MISSING VARIANT"))}});
+test("bad quantities cannot inflate unit totals",()=>{const d=clean();d.orders.text=d.orders.text.replace(",120",",1e6");const r=check(d);a.equal(r.orderUnits,0);a.equal(r.unquantified,true)});
+test("duplicate order lines sum units but exact size values do not coerce",()=>{const d=clean();d.orders.text=d.orders.text.replace(",S,",",01,")+"\nPIXEL-41,Copper,01,Long,5";const r=check(d);a.equal(r.affectedUnits,125);a.equal(r.variants,1)});
+test("standalone entry embeds exact engine and blocks network",()=>{const html=require("node:fs").readFileSync("public/index.html","utf8");a.ok(html.includes(require("node:fs").readFileSync("checker.cjs","utf8")));a.match(html,/connect-src 'none'/)});
+
+test("smaller barcode sticker fits a larger hang tag",()=>{const d=clean();d.hangTags.text=d.hangTags.text.replace("30,40","35,45");a.deepEqual(check(d).issues,[])});
+test("wider or taller sticker fails on its corresponding axis",()=>{for(const [w,h] of [[29,45],[35,39]]){const d=clean();d.hangTags.text=d.hangTags.text.replace("30,40",w+","+h);a.equal(check(d).issues[0].code,"STICKER DOES NOT FIT")}});
+test("swapped axes fail when fitting would require rotation",()=>{const d=clean();d.hangTags.text=d.hangTags.text.replace("30,40","40,30");a.equal(check(d).issues[0].code,"STICKER DOES NOT FIT")});
+test("equivalent inches and millimeters compare exactly",()=>{const d=clean();d.stickers.text=d.stickers.text.replace("3,4,cm","1,2,in");d.hangTags.text=d.hangTags.text.replace("30,40,mm","25.4,50.8,mm");a.deepEqual(check(d).issues,[])});
