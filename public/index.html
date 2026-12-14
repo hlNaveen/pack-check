@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>Pack Check · Pre-production review</title>
+<style>
+:root{color-scheme:light;font-family:system-ui,sans-serif;color:#162825;background:#f3f5f1;line-height:1.55;--muted:#52645f;--line:#d5dfd9;--brand:#194b3b}*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:auto;padding:44px 22px 70px}h1{font-size:clamp(3rem,10vw,5.3rem);line-height:1;margin:.25em 0 .19em;letter-spacing:-.082em}h2{font-size:1.3rem;margin:0 0 .7em;letter-spacing:-.03em}p{margin:0 0 1em}header{margin-bottom:28px}.eyebrow{color:var(--brand);font-size:.75rem;font-weight:800;letter-spacing:.13em;text-transform:uppercase}.lede{font-size:1.19rem;max-width:46rem}.note,small{color:var(--muted)}section{border:1px solid var(--line);border-radius:19px;padding:22px;background:#fff;margin-top:18px}.uploaders,.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.tile{background:#f7f9f6;border:1px solid var(--line);border-radius:11px;padding:13px}.tile label{display:block;font-weight:700;margin-bottom:7px}input[type=file]{max-width:100%;font-size:.77rem}button{border-radius:8px;padding:9px 14px;color:var(--brand);background:#fff;border:1px solid var(--line);font:inherit;font-weight:700;cursor:pointer}button.primary{color:#fff;background:var(--brand);border-color:var(--brand)}button:disabled{opacity:.57;cursor:default}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #2a8669;outline-offset:3px}.buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:15px}.metrics strong{display:block;font-size:1.9rem;line-height:1.2}.metrics span{font-size:.86rem;color:var(--muted)}article{border-top:1px solid var(--line);padding:14px 0 0;margin-top:15px}article h3{font-size:1rem;margin:2px 0 5px}.badge{font-size:.68rem;color:#7b351b;background:#ffecd8;border-radius:30px;padding:4px 9px;letter-spacing:.025em}summary{cursor:pointer;margin-top:14px;display:list-item;color:var(--muted)}code{overflow-wrap:anywhere}.refs{font-size:.83rem;color:var(--muted);overflow-wrap:anywhere}footer{color:var(--muted);font-size:.82rem;margin-top:18px}.status{min-height:1.6em;margin:.8em 0 0;color:var(--muted)}[hidden]{display:none!important}@media(max-width:640px){.uploaders{grid-template-columns:1fr}.metrics{gap:6px}.metrics .tile{padding:8px}.metrics strong{font-size:1.4rem}}
+</style></head><body><main><header><div class="eyebrow">Pre-production review · prototype</div><h1>Pack Check</h1><p class="lede">Reconcile order variants, barcode sticker specs and hang tag specs before anything goes to print.</p><p class="note">Your CSVs stay in this browser tab. This offline prototype uses no server, analytics or storage.</p></header>
+<section aria-labelledby="inputs"><h2 id="inputs">1. Select your source files</h2>
+<div class="uploaders"><div class="tile"><label for="orders">Order lines</label><input id="orders" type="file" accept=".csv,text/csv"><small id="orders-name"></small></div>
+<div class="tile"><label for="stickers">Barcode sticker specs</label><input id="stickers" type="file" accept=".csv,text/csv"><small id="stickers-name"></small></div>
+<div class="tile"><label for="hangTags">Hang tag specs</label><input id="hangTags" type="file" accept=".csv,text/csv"><small id="hangTags-name"></small></div></div>
+<div class="buttons"><button id="run" class="primary">Run check</button><button id="example">Load synthetic example</button><button id="clear">Clear files</button></div>
+<p class="status" id="status" role="status" aria-live="polite">Choose three CSVs or try the example.</p>
+<details><summary>Required CSV columns and matching rules</summary><p>Use lowercase headers. Every file needs <code>style,color,size,sleeve</code>. Order lines also need <code>units</code>; barcode sticker and hang tag files also need <code>width,height,unit,barcode</code>.</p><p>Variant values are exact and case-sensitive. Sticker width and height must each fit within the corresponding hang tag dimension. Smaller stickers are allowed. Rotation is not assumed. Units are converted for comparison only; source values stay unchanged. Use <code>mm</code>, <code>cm</code> or <code>in</code>. Store barcodes as text, including leading zeros. Maximum 2 MB per file.</p></details></section>
+<section id="report" aria-labelledby="results" hidden><h2 id="results" tabindex="-1">2. Review findings</h2>
+<div class="metrics"><div class="tile"><strong id="variant-count"></strong><span>order variants</span></div><div class="tile"><strong id="impacted"></strong><span>known affected units</span></div><div class="tile"><strong id="finding-count"></strong><span>findings</span></div></div>
+<p class="status" id="summary"></p><div id="findings"></div></section>
+<footer>Verify final specifications with the responsible approver before release. A clean report does not certify production artwork.</footer></main><script>
+"use strict";
+const PACK=(()=>{
+const K=["style","color","size","sleeve"], S=[["orders",[...K,"units"]],["stickers",[...K,"width","height","unit","barcode"]],["hangTags",[...K,"width","height","unit","barcode"]]];
+function parse(t){
+ t=t.replace(/^\uFEFF/,"");const a=[];let f="",r=[],i=1,start=1,q=false,endQ=false;
+ function field(){r.push(f);f="";endQ=false}
+ function row(){field();if(r.some(x=>x!==""))a.push({row:start,values:r});r=[];start=i+1}
+ for(let x=0;x<t.length;x++){const c=t[x];if(q){if(c==='"'){if(t[x+1]==='"'){f+=c;x++}else{q=false;endQ=true}}else{f+=c;if(c==="\n"||c==="\r"&&t[x+1]!=="\n")i++}continue}
+ if(c===","){field();continue}if(c==="\n"||c==="\r"){row();i++;if(c==="\r"&&t[x+1]==="\n")x++;continue}
+ if(endQ)throw new Error("Line "+i+": unexpected text after a quoted field.");
+ if(c==='"'){if(f!=="")throw new Error("Line "+i+": unexpected quote.");q=true}else f+=c
+ }
+ if(q)throw new Error("Line "+start+": unclosed quoted field.");if(f!==""||r.length||endQ)row();return a
+}
+function barcodeValid(x){if(!/^(?:[0-9]{8}|[0-9]{12,14})$/.test(x))return false;let sum=0;for(let i=x.length-2,m=3;i>=0;i--,m=4-m)sum+=Number(x[i])*m;return (10-sum%10)%10===Number(x.at(-1))}
+function measure(x,u){if(!/^\d{1,6}(?:\.\d{1,4})?$/.test(x))return null;const [n,p=""]=x.split(".");const size=Number(n)*10000+Number(p.padEnd(4,"0"));const scale={mm:10,cm:100,in:254};return Object.hasOwn(scale,u)&&size>0?size*scale[u]:null}
+function check(input){
+ const issues=[], db={}, blocked=[];const issue=(code,message,key,refs)=>issues.push({code,message,key,refs});const id=v=>JSON.stringify(K.map(k=>v[k]));const allKeys=new Set();
+ for(const [kind,fields] of S){
+ const src=input[kind],name=src?.name||kind+".csv";const ref=n=>({file:name,row:n});
+ let rows;
+ try{rows=parse(src?.text||"");if(!rows.length)throw new Error("No CSV header.");
+ const hdr=rows.shift();if(new Set(hdr.values).size!==hdr.values.length||fields.some(f=>!hdr.values.includes(f)))throw new Error("Expected unique headers including: "+fields.join(", ")+".");
+ const map=new Map();db[kind]=map;
+ for(const {row,values} of rows){if(values.length!==hdr.values.length){issue("ROW FORMAT","Column count does not match the header; repair this row.",null,[ref(row)]);continue}
+ const v=Object.fromEntries(hdr.values.map((h,j)=>[h,values[j]]));
+ if(K.some(k=>!v[k]||v[k]!==v[k].trim()||/[\r\n]/.test(v[k]))){issue("VARIANT FORMAT","Enter all four variant fields without surrounding whitespace; values are case-sensitive.",null,[ref(row)]);continue}
+ const key=id(v);allKeys.add(key);const a=map.get(key)||[];
+ a.push({v,ref:ref(row)});map.set(key,a)}
+ if(kind==="orders"&&!map.size){blocked.push(kind);issue("NO ORDER VARIANTS","Add at least one valid order variant before relying on this report.",null,[ref(1)])}
+ }catch(e){blocked.push(kind);issue("FILE FORMAT",e.message,null,[ref(null)]);db[kind]=new Map()}
+ }
+ const orders=db.orders, known=new Map(), barcode=new Map();let orderUnits=0;
+ for(const [key,rows] of orders){let sum=0,ok=true;for(const row of rows){const n=Number(row.v.units);if(!/^[1-9]\d{0,8}$/.test(row.v.units)||!Number.isSafeInteger(n)){ok=false;issue("ORDER QUANTITY","Enter a whole, positive number of units.",key,[row.ref])}else sum+=n}if(ok){known.set(key,sum);orderUnits+=sum}}
+ for(const [key,rows] of orders){for(const kind of ["stickers","hangTags"]){if(!blocked.includes(kind)&&!db[kind].has(key))issue("MISSING VARIANT","Add the exact variant to "+(input[kind]?.name||kind+".csv")+". No case, whitespace or size conversion is applied.",key,rows.map(x=>x.ref))}}
+ for(const kind of ["stickers","hangTags"]){for(const [key,rows] of db[kind]){
+ if(!blocked.includes("orders")&&!orders.has(key))issue("NOT ORDERED","Confirm this specification belongs to the order; there is no exact match.",key,rows.map(x=>x.ref));
+ if(rows.length>1)issue("DUPLICATE SPEC","Keep one approved "+(kind==="stickers"?"barcode sticker":"hang tag")+" specification for this variant; ambiguous rows are not matched.",key,rows.map(x=>x.ref));
+ for(const row of rows){const {v,ref}=row;
+ row.w=measure(v.width,v.unit);row.h=measure(v.height,v.unit);
+ if(row.w===null||row.h===null)issue("DIMENSION FORMAT","Enter positive numeric dimensions with an explicit mm, cm or in unit. Values were not changed.",key,[ref]);
+ if(!barcodeValid(v.barcode))issue("BARCODE FORMAT","Use a valid GTIN-8, GTIN-12, GTIN-13 or GTIN-14 with check digit. Read the cell as text to preserve zeros.",key,[ref]);
+ if(!/^(?:[0-9]{8}|[0-9]{12,14})$/.test(v.barcode))continue;
+ const gtin=v.barcode.padStart(14,"0"), a=barcode.get(gtin)||[];a.push({key,ref});barcode.set(gtin,a);}
+ }}
+ for(const matches of barcode.values()){const keys=[...new Set(matches.map(x=>x.key))];if(keys.length>1)for(const key of keys)issue("BARCODE REUSED","This GTIN is assigned to multiple variants. Confirm the correct unique code.",key,matches.map(x=>x.ref))}
+ for(const key of allKeys){const a=db.stickers.get(key),b=db.hangTags.get(key);if(a?.length!==1||b?.length!==1)continue;const [l]=a,[t]=b;
+ if(l.w!==null&&l.h!==null&&t.w!==null&&t.h!==null&&(l.w>t.w||l.h>t.h)){const fmt=r=>r.v.width+" × "+r.v.height+" "+r.v.unit;issue("STICKER DOES NOT FIT","Barcode sticker: "+fmt(l)+". Hang tag: "+fmt(t)+". Width must fit width and height must fit height; rotation is not assumed. Confirm approved dimensions without changing either source.",key,[l.ref,t.ref])}
+ if(barcodeValid(l.v.barcode)&&barcodeValid(t.v.barcode)&&l.v.barcode.padStart(14,"0")!==t.v.barcode.padStart(14,"0"))issue("BARCODE CONFLICT","Barcode sticker and hang tag have different GTINs. Confirm the intended assignment.",key,[l.ref,t.ref]);
+ }
+ const affected=new Set(issues.map(x=>x.key).filter(x=>x!==null&&known.has(x)));const unquantified=issues.some(x=>x.key===null||orders.has(x.key)&&!known.has(x.key));
+ return {issues:issues.map(x=>({...x,variant:x.key===null?null:JSON.parse(x.key),units:known.get(x.key)??null})),orderUnits,affectedUnits:[...affected].reduce((n,k)=>n+known.get(k),0),variants:orders.size,blocked,unquantified};
+}
+function example(){
+ const k=K.join(",");const barcode1="200000000004",barcode2="200000000011";
+ return {orders:{name:"example-orders.csv",text:k+",units\nPIXEL-41,Copper,S,Long,120\nPIXEL-41,Copper,M,Long,35\nPIXEL-41,Fog,L,Short,20\n"},
+ stickers:{name:"example-barcode-stickers.csv",text:k+",width,height,unit,barcode\nPIXEL-41,Copper,S,Long,3,4,cm,"+barcode1+"\nPIXEL-41,Copper,M,Long,30,40,mm,"+barcode1+"\nPIXEL-41,Fog,L,Short,30,40,mm,"+barcode2+"\n"},
+ hangTags:{name:"example-hang-tags.csv",text:k+",width,height,unit,barcode\nPIXEL-41,Copper,S,Long,29,45,mm,"+barcode1+"\nPIXEL-41,Copper,M,Long,30,40,mm,0000\n"}}
+}
+return {check,parse,example,barcodeValid,S};
+})();
+if(typeof module!=="undefined")module.exports=PACK;
+
+const $=x=>document.getElementById(x), keys=["orders","stickers","hangTags"], sources={};let runToken=0;const busy=new Set();
+function shown(kind){$(kind+"-name").textContent=sources[kind]?.name||""}
+for(const kind of keys)$(kind).addEventListener("change",async ev=>{const f=ev.target.files[0],token=++runToken;delete sources[kind];shown(kind);$("report").hidden=true;if(!f)return;if(f.size>2*1024*1024){$("status").textContent=f.name+" exceeds 2 MB.";return}busy.add(kind);$("status").textContent="Reading "+f.name+" locally…";try{const str=await f.text();if($(kind).files[0]===f){sources[kind]={name:f.name,text:str};shown(kind);$("status").textContent="Loaded "+f.name+".";}}catch(e){if($(kind).files[0]===f)$("status").textContent="Cannot read "+f.name+"."}finally{if($(kind).files[0]===f||!$(kind).files[0])busy.delete(kind)}});
+function node(tag,text,cls,parent){const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;parent.append(n);return n}
+function execute(){if(keys.some(k=>!sources[k])){$("status").textContent=busy.size?"Wait for all three files to finish loading.":"Select all three CSV files first.";return}
+const r=PACK.check(sources);$("report").hidden=false;$("variant-count").textContent=r.variants;$("impacted").textContent=r.blocked.length?"—":r.affectedUnits.toLocaleString();$("finding-count").textContent=r.issues.length;$("findings").replaceChildren();
+$("summary").textContent=r.blocked.length?"Review blocked. Correct the source-file errors and rerun.":r.issues.length?"Known affected units are counted once per order variant across all findings."+(r.unquantified?" Some findings cannot be quantified.":""):"No findings under the configured checks.";
+for(const f of r.issues){const art=document.createElement("article");$("findings").append(art);node("span",f.code,"badge",art);node("h3",(f.variant?f.variant.join(" / "):"Source issue")+(f.units!==null?" · "+f.units.toLocaleString()+" order units":""),"",art);node("p",f.message,"",art);node("p",f.refs.map(x=>x.file+(x.row===null?"":" · row "+x.row)).join("; "),"refs",art)}
+$("status").textContent="Check complete: "+r.issues.length+" findings.";$("results").focus()}
+$("run").addEventListener("click",execute);
+$("example").addEventListener("click",()=>{runToken++;busy.clear();for(const k of keys)$(k).value="";Object.assign(sources,PACK.example());keys.forEach(shown);execute()});
+$("clear").addEventListener("click",()=>{runToken++;busy.clear();for(const k of keys){$(k).value="";delete sources[k];shown(k)}$("report").hidden=true;$("findings").replaceChildren();$("status").textContent="Files cleared. Choose three CSVs or try the example."});
+</script></body></html>
